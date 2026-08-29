@@ -29,6 +29,8 @@ const Tasks = (() => {
       durationMinutes: data.durationMinutes ?? null, // estimated length of the task
       reminderAt: data.reminderAt || null, // ISO string or null
       reminderFired: false,
+      dueSoonNotified: false, // bubble notification sent for "due within the hour"
+      overdueNotified: false, // bubble notification sent for "now overdue"
       status: data.status === "done" ? "done" : "active", // active | done
       completedAt: data.status === "done" ? new Date().toISOString() : null,
       createdAt: new Date().toISOString(),
@@ -52,6 +54,11 @@ const Tasks = (() => {
     // Reset reminder-fired flag if the reminder time changed.
     if (data.reminderAt !== undefined && data.reminderAt !== existing.reminderAt) {
       merged.reminderFired = false;
+    }
+    // Reset due-soon/overdue notification flags if the due date changed.
+    if (data.dueAt !== undefined && data.dueAt !== existing.dueAt) {
+      merged.dueSoonNotified = false;
+      merged.overdueNotified = false;
     }
     // Keep completedAt in sync when status changes via the edit form.
     if (data.status !== undefined && data.status !== existing.status) {
@@ -78,12 +85,24 @@ const Tasks = (() => {
     return list[idx];
   }
 
-  function markReminderFired(id) {
+  function markFlag(id, field) {
     const list = all();
     const idx = list.findIndex((t) => t.id === id);
     if (idx === -1) return;
-    list[idx].reminderFired = true;
+    list[idx][field] = true;
     save(list);
+  }
+
+  function markReminderFired(id) {
+    markFlag(id, "reminderFired");
+  }
+
+  function markDueSoonNotified(id) {
+    markFlag(id, "dueSoonNotified");
+  }
+
+  function markOverdueNotified(id) {
+    markFlag(id, "overdueNotified");
   }
 
   function query({ status = "all", priority = "all", search = "", sort = "dueDate" } = {}) {
@@ -193,6 +212,8 @@ const Tasks = (() => {
     remove,
     toggleStatus,
     markReminderFired,
+    markDueSoonNotified,
+    markOverdueNotified,
     query,
     groupByDueDate,
     stats,

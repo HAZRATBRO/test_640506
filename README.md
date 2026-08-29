@@ -9,7 +9,8 @@ A responsive, client-side task manager with its own login system — no backend 
 - **Sessions**: logging in issues a random session token with an expiry; "keep me signed in" persists it in `localStorage` (7 days), otherwise it's kept in `sessionStorage` for the current tab (12 hours)
 - **Tasks**: create, edit, delete, and mark tasks complete, with an estimated length (minutes)
 - **Priorities**: Low / Medium / High, shown with color-coded badges
-- **Due dates & reminders**: set a due date/time and a separate reminder time; reminders surface as an in-app toast and, if permitted, a native browser notification
+- **Due dates & reminders**: set a due date/time and a separate reminder time
+- **Bubble notifications**: while you're logged in, TaskFlow polls your pending tasks and surfaces native OS notification bubbles (plus an in-app toast) for explicit reminders, tasks about to become due (within the next hour), and tasks that just went overdue. Click the 🔔 in the header to grant permission and mute/unmute at any time; notifications stop the moment you log out
 - **Board view**: filter by status/priority, search, sort by due date/priority/name, category tags
 - **Calendar view**: month grid — click any day to see, add, edit, or delete that day's tasks, and mark them done, without leaving the panel
 - **Pending / Done tabs**: dedicated lists of active tasks (sorted by due date) and completed tasks (sorted by completion date, newest first, with turnaround time shown per task)

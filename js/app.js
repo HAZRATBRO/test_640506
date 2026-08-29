@@ -22,6 +22,7 @@ const UI = (() => {
     greeting: document.getElementById("greeting"),
     logoutBtn: document.getElementById("logout-btn"),
     themeCheckbox: document.getElementById("theme-toggle-checkbox"),
+    notifToggle: document.getElementById("notif-toggle"),
     navTabs: document.querySelectorAll(".nav-tab"),
     views: document.querySelectorAll(".view"),
 
@@ -114,6 +115,68 @@ const UI = (() => {
     el.themeCheckbox.addEventListener("change", () => {
       applyTheme(el.themeCheckbox.checked ? "dark" : "light");
     });
+  }
+
+  // ---------- Notifications ----------
+  function updateNotifIcon() {
+    const permission = Reminders.getPermission();
+    const enabled = Reminders.isEnabled();
+    el.notifToggle.classList.remove("notif-on", "notif-off", "notif-blocked", "notif-prompt");
+
+    if (permission === "unsupported") {
+      el.notifToggle.textContent = "🔕";
+      el.notifToggle.title = "Notifications are not supported in this browser";
+      el.notifToggle.classList.add("notif-blocked");
+    } else if (permission === "denied") {
+      el.notifToggle.textContent = "🔕";
+      el.notifToggle.title = "Notifications are blocked — enable them for this site in your browser settings";
+      el.notifToggle.classList.add("notif-blocked");
+    } else if (permission === "default") {
+      el.notifToggle.textContent = "🔔";
+      el.notifToggle.title = "Click to enable bubble notifications for due & pending tasks";
+      el.notifToggle.classList.add("notif-prompt");
+    } else if (enabled) {
+      el.notifToggle.textContent = "🔔";
+      el.notifToggle.title = "Notifications are on — click to mute";
+      el.notifToggle.classList.add("notif-on");
+    } else {
+      el.notifToggle.textContent = "🔕";
+      el.notifToggle.title = "Notifications are muted — click to turn on";
+      el.notifToggle.classList.add("notif-off");
+    }
+  }
+
+  async function handleNotifToggleClick() {
+    const permission = Reminders.getPermission();
+
+    if (permission === "unsupported") {
+      showToast("Your browser does not support notifications.", "error");
+      return;
+    }
+    if (permission === "denied") {
+      showToast("Notifications are blocked. Enable them for this site in your browser settings.", "error");
+      return;
+    }
+    if (permission === "default") {
+      const result = await Reminders.requestPermission();
+      if (result === "granted") {
+        Reminders.setEnabled(true);
+        showToast("Notifications enabled — you'll get bubble alerts for due and pending tasks.", "success");
+      } else {
+        showToast("Notifications were not enabled.", "info");
+      }
+      updateNotifIcon();
+      return;
+    }
+
+    const nowEnabled = !Reminders.isEnabled();
+    Reminders.setEnabled(nowEnabled);
+    showToast(nowEnabled ? "Notifications turned on." : "Notifications muted.", "info");
+    updateNotifIcon();
+  }
+
+  function wireNotifToggle() {
+    el.notifToggle.addEventListener("click", handleNotifToggleClick);
   }
 
   // ---------- Formatting helpers ----------
@@ -242,6 +305,10 @@ const UI = (() => {
     el.loginForm.reset();
     el.registerForm.reset();
     switchView("board");
+    updateNotifIcon();
+    if (Reminders.getPermission() === "default") {
+      showToast("Tip: turn on 🔔 in the top bar to get bubble notifications for due tasks.", "info");
+    }
     Reminders.start(() => renderViewsAfterChange());
   }
 
@@ -708,6 +775,7 @@ const UI = (() => {
   function init() {
     initTheme();
     wireThemeSwitch();
+    wireNotifToggle();
     wirePasswordToggles();
     wireStrengthMeter();
     wireAuthForms();

@@ -202,6 +202,25 @@ button, input, select, textarea {
 }
 .icon-btn:hover { background: var(--surface-2); }
 
+.icon-btn.notif-on { border-color: var(--primary); color: var(--primary); }
+.icon-btn.notif-off,
+.icon-btn.notif-blocked { opacity: .5; }
+.icon-btn.notif-prompt {
+  position: relative;
+  border-color: var(--primary);
+}
+.icon-btn.notif-prompt::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 2px solid var(--surface);
+}
+
 .app-main {
   display: flex;
   gap: 20px;
