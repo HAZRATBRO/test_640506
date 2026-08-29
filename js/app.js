@@ -1,10 +1,13 @@
 /**
- * UI glue: screen switching, forms, task rendering, modal, theme, toasts.
+ * UI glue: screen switching, forms, task rendering, calendar, dashboard,
+ * modal, theme, toasts.
  */
 const UI = (() => {
   const state = {
+    view: "board",
     filters: { status: "all", priority: "all", search: "" },
     sort: "dueDate",
+    dayModalDate: null, // "YYYY-MM-DD" while the calendar day panel is open
   };
 
   // ---------- Elements ----------
@@ -18,13 +21,45 @@ const UI = (() => {
     tabs: document.querySelectorAll(".tab"),
     greeting: document.getElementById("greeting"),
     logoutBtn: document.getElementById("logout-btn"),
-    themeToggle: document.getElementById("theme-toggle"),
+    themeCheckbox: document.getElementById("theme-toggle-checkbox"),
+    navTabs: document.querySelectorAll(".nav-tab"),
+    views: document.querySelectorAll(".view"),
+
+    // Board
     addTaskBtn: document.getElementById("add-task-btn"),
     taskList: document.getElementById("task-list"),
     emptyState: document.getElementById("empty-state"),
     statsRow: document.getElementById("stats-row"),
     sortSelect: document.getElementById("sort-select"),
     searchInput: document.getElementById("search-input"),
+
+    // Calendar
+    calendarLabel: document.getElementById("calendar-label"),
+    calendarWeekdays: document.getElementById("calendar-weekdays"),
+    calendarGrid: document.getElementById("calendar-grid"),
+    calPrev: document.getElementById("cal-prev"),
+    calNext: document.getElementById("cal-next"),
+    calToday: document.getElementById("cal-today"),
+
+    // Pending / Done
+    pendingList: document.getElementById("pending-list"),
+    pendingEmpty: document.getElementById("pending-empty"),
+    doneList: document.getElementById("done-list"),
+    doneEmpty: document.getElementById("done-empty"),
+
+    // Dashboard
+    statTotal: document.getElementById("stat-total"),
+    statActive: document.getElementById("stat-active"),
+    statDone: document.getElementById("stat-done"),
+    statOverdue: document.getElementById("stat-overdue"),
+    statTurnaround: document.getElementById("stat-turnaround"),
+    statWeek: document.getElementById("stat-week"),
+    statLength: document.getElementById("stat-length"),
+    completionRing: document.getElementById("completion-ring"),
+    completionRingLabel: document.getElementById("completion-ring-label"),
+    priorityBars: document.getElementById("priority-bars"),
+
+    // Task modal
     modal: document.getElementById("task-modal"),
     modalTitle: document.getElementById("modal-title"),
     taskForm: document.getElementById("task-form"),
@@ -35,9 +70,20 @@ const UI = (() => {
     taskCategory: document.getElementById("task-category"),
     taskDue: document.getElementById("task-due"),
     taskDueTime: document.getElementById("task-due-time"),
+    taskDuration: document.getElementById("task-duration"),
     taskReminder: document.getElementById("task-reminder"),
+    taskDoneCheckbox: document.getElementById("task-done-checkbox"),
     deleteTaskBtn: document.getElementById("delete-task-btn"),
     cancelTaskBtn: document.getElementById("cancel-task-btn"),
+
+    // Day modal
+    dayModal: document.getElementById("day-modal"),
+    dayModalTitle: document.getElementById("day-modal-title"),
+    dayModalClose: document.getElementById("day-modal-close"),
+    dayAddTaskBtn: document.getElementById("day-add-task-btn"),
+    dayTaskList: document.getElementById("day-task-list"),
+    dayEmptyState: document.getElementById("day-empty-state"),
+
     toastContainer: document.getElementById("toast-container"),
   };
 
@@ -61,12 +107,44 @@ const UI = (() => {
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("tf_theme", theme);
-    el.themeToggle.textContent = theme === "dark" ? "☀️" : "🌙";
+    el.themeCheckbox.checked = theme === "dark";
   }
 
-  function toggleTheme() {
-    const current = document.documentElement.getAttribute("data-theme") || "light";
-    applyTheme(current === "dark" ? "light" : "dark");
+  function wireThemeSwitch() {
+    el.themeCheckbox.addEventListener("change", () => {
+      applyTheme(el.themeCheckbox.checked ? "dark" : "light");
+    });
+  }
+
+  // ---------- Formatting helpers ----------
+  function formatDate(iso) {
+    const d = new Date(iso);
+    return d.toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+
+  function formatDuration(minutes) {
+    if (minutes == null) return "";
+    if (minutes < 60) return `${minutes}m`;
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  function formatTurnaround(ms) {
+    if (ms == null) return "—";
+    const totalMinutes = Math.round(ms / 60000);
+    if (totalMinutes < 60) return `${totalMinutes}m`;
+    const totalHours = Math.floor(totalMinutes / 60);
+    const remMinutes = totalMinutes % 60;
+    if (totalHours < 24) return remMinutes ? `${totalHours}h ${remMinutes}m` : `${totalHours}h`;
+    const days = Math.floor(totalHours / 24);
+    const remHours = totalHours % 24;
+    return remHours ? `${days}d ${remHours}h` : `${days}d`;
   }
 
   // ---------- Auth screen ----------
@@ -155,7 +233,7 @@ const UI = (() => {
     });
   }
 
-  // ---------- App screen ----------
+  // ---------- App screen / navigation ----------
   function enterApp(session) {
     Tasks.init(session.username);
     el.greeting.textContent = `Hi, ${session.displayName || session.username} 👋`;
@@ -163,8 +241,8 @@ const UI = (() => {
     el.appScreen.classList.remove("hidden");
     el.loginForm.reset();
     el.registerForm.reset();
-    renderTasks();
-    Reminders.start(() => renderTasks());
+    switchView("board");
+    Reminders.start(() => renderViewsAfterChange());
   }
 
   function exitApp() {
@@ -175,17 +253,43 @@ const UI = (() => {
     switchTab("login");
   }
 
+  function switchView(view) {
+    state.view = view;
+    el.navTabs.forEach((btn) => {
+      const active = btn.dataset.view === view;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    el.views.forEach((v) => v.classList.toggle("hidden", v.id !== `view-${view}`));
+    renderActiveView();
+  }
+
+  function renderActiveView() {
+    if (state.view === "board") renderBoard();
+    else if (state.view === "calendar") renderCalendarView();
+    else if (state.view === "pending") renderPending();
+    else if (state.view === "done") renderDone();
+    else if (state.view === "dashboard") renderDashboard();
+  }
+
+  /** Call after any create/update/delete/toggle so every visible surface stays in sync. */
+  function renderViewsAfterChange() {
+    renderActiveView();
+    if (state.dayModalDate) renderDayModal();
+  }
+
   function wireAppShell() {
     el.logoutBtn.addEventListener("click", exitApp);
-    el.themeToggle.addEventListener("click", toggleTheme);
     el.addTaskBtn.addEventListener("click", () => openTaskModal());
+
+    el.navTabs.forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
 
     document.querySelectorAll("[data-filter-status]").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("[data-filter-status]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.filters.status = btn.dataset.filterStatus;
-        renderTasks();
+        renderBoard();
       });
     });
 
@@ -194,13 +298,13 @@ const UI = (() => {
         document.querySelectorAll("[data-filter-priority]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.filters.priority = btn.dataset.filterPriority;
-        renderTasks();
+        renderBoard();
       });
     });
 
     el.sortSelect.addEventListener("change", () => {
       state.sort = el.sortSelect.value;
-      renderTasks();
+      renderBoard();
     });
 
     let searchDebounce;
@@ -208,13 +312,301 @@ const UI = (() => {
       clearTimeout(searchDebounce);
       searchDebounce = setTimeout(() => {
         state.filters.search = el.searchInput.value;
-        renderTasks();
+        renderBoard();
       }, 150);
+    });
+
+    el.calPrev.addEventListener("click", () => {
+      Calendar.prev();
+      renderCalendarView();
+    });
+    el.calNext.addEventListener("click", () => {
+      Calendar.next();
+      renderCalendarView();
+    });
+    el.calToday.addEventListener("click", () => {
+      Calendar.goToday();
+      renderCalendarView();
+    });
+  }
+
+  // ---------- Shared task card ----------
+  function buildTaskCard(task) {
+    const now = new Date();
+    const overdue = task.status === "active" && task.dueAt && new Date(task.dueAt) < now;
+    const card = document.createElement("div");
+    card.className = `task-card priority-${task.priority} ${task.status === "done" ? "done" : ""} ${overdue ? "overdue" : ""}`.trim();
+
+    const top = document.createElement("div");
+    top.className = "task-card-top";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "task-checkbox";
+    checkbox.checked = task.status === "done";
+    checkbox.title = "Mark complete";
+    checkbox.addEventListener("click", (e) => {
+      e.stopPropagation();
+      Tasks.toggleStatus(task.id);
+      renderViewsAfterChange();
+    });
+
+    const titleWrap = document.createElement("div");
+    const titleEl = document.createElement("p");
+    titleEl.className = "task-title";
+    titleEl.textContent = task.title;
+    titleWrap.appendChild(titleEl);
+    if (task.description) {
+      const descEl = document.createElement("p");
+      descEl.className = "task-desc";
+      descEl.textContent = task.description;
+      titleWrap.appendChild(descEl);
+    }
+
+    top.appendChild(checkbox);
+    top.appendChild(titleWrap);
+    card.appendChild(top);
+
+    const meta = document.createElement("div");
+    meta.className = "task-meta";
+
+    const priorityBadge = document.createElement("span");
+    priorityBadge.className = `badge priority-${task.priority}`;
+    priorityBadge.textContent = task.priority[0].toUpperCase() + task.priority.slice(1);
+    meta.appendChild(priorityBadge);
+
+    if (task.category) {
+      const catBadge = document.createElement("span");
+      catBadge.className = "badge";
+      catBadge.textContent = task.category;
+      meta.appendChild(catBadge);
+    }
+
+    if (task.dueAt) {
+      const dueBadge = document.createElement("span");
+      dueBadge.className = "badge due-badge";
+      dueBadge.textContent = `${overdue ? "Overdue: " : "Due "}${formatDate(task.dueAt)}`;
+      meta.appendChild(dueBadge);
+    }
+
+    if (task.durationMinutes) {
+      const durBadge = document.createElement("span");
+      durBadge.className = "badge";
+      durBadge.textContent = `⏱ ${formatDuration(task.durationMinutes)}`;
+      meta.appendChild(durBadge);
+    }
+
+    if (task.reminderAt && task.status === "active" && !task.reminderFired) {
+      const remBadge = document.createElement("span");
+      remBadge.className = "badge";
+      remBadge.textContent = `⏰ ${formatDate(task.reminderAt)}`;
+      meta.appendChild(remBadge);
+    }
+
+    if (task.status === "done" && task.completedAt) {
+      const doneBadge = document.createElement("span");
+      doneBadge.className = "badge badge-done";
+      doneBadge.textContent = `✅ Done ${formatDate(task.completedAt)}`;
+      meta.appendChild(doneBadge);
+
+      if (task.createdAt) {
+        const turnBadge = document.createElement("span");
+        turnBadge.className = "badge";
+        turnBadge.textContent = `⏳ Took ${formatTurnaround(new Date(task.completedAt) - new Date(task.createdAt))}`;
+        meta.appendChild(turnBadge);
+      }
+    }
+
+    card.appendChild(meta);
+    card.addEventListener("click", () => openTaskModal(task));
+    return card;
+  }
+
+  // ---------- Board view ----------
+  function renderBoard() {
+    const list = Tasks.query({
+      status: state.filters.status,
+      priority: state.filters.priority,
+      search: state.filters.search,
+      sort: state.sort,
+    });
+
+    el.taskList.innerHTML = "";
+    el.emptyState.classList.toggle("hidden", list.length > 0);
+    list.forEach((task) => el.taskList.appendChild(buildTaskCard(task)));
+    renderStats();
+  }
+
+  function renderStats() {
+    const s = Tasks.stats();
+    el.statsRow.innerHTML = "";
+    const pills = [
+      [`${s.total}`, "total"],
+      [`${s.active}`, "active"],
+      [`${s.done}`, "completed"],
+      [`${s.overdue}`, "overdue"],
+    ];
+    pills.forEach(([value, label]) => {
+      const pill = document.createElement("span");
+      pill.className = "stat-pill";
+      pill.innerHTML = `<b>${value}</b> ${label}`;
+      el.statsRow.appendChild(pill);
+    });
+  }
+
+  // ---------- Pending / Done views ----------
+  function renderPending() {
+    const list = Tasks.query({ status: "active", sort: "dueDate" });
+    el.pendingList.innerHTML = "";
+    list.forEach((task) => el.pendingList.appendChild(buildTaskCard(task)));
+    el.pendingEmpty.classList.toggle("hidden", list.length > 0);
+  }
+
+  function renderDone() {
+    const list = Tasks.query({ status: "done", sort: "completed" });
+    el.doneList.innerHTML = "";
+    list.forEach((task) => el.doneList.appendChild(buildTaskCard(task)));
+    el.doneEmpty.classList.toggle("hidden", list.length > 0);
+  }
+
+  // ---------- Calendar view ----------
+  function renderWeekdayHeader() {
+    el.calendarWeekdays.innerHTML = "";
+    ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].forEach((d) => {
+      const cell = document.createElement("div");
+      cell.className = "cal-weekday";
+      cell.textContent = d;
+      el.calendarWeekdays.appendChild(cell);
+    });
+  }
+
+  function renderCalendarView() {
+    const grouped = Tasks.groupByDueDate();
+    const { label, weeks } = Calendar.build(Calendar.getCurrent(), grouped);
+    el.calendarLabel.textContent = label;
+
+    el.calendarGrid.innerHTML = "";
+    weeks.flat().forEach((day) => {
+      const cell = document.createElement("div");
+      cell.className = `cal-day ${day.inMonth ? "" : "cal-day-outside"} ${day.isToday ? "cal-day-today" : ""}`.trim();
+
+      const num = document.createElement("span");
+      num.className = "cal-day-number";
+      num.textContent = day.dayNumber;
+      cell.appendChild(num);
+
+      if (day.tasks.length) {
+        const dots = document.createElement("div");
+        dots.className = "cal-dots";
+        day.tasks.slice(0, 4).forEach((t) => {
+          const dot = document.createElement("span");
+          dot.className = `cal-dot priority-${t.priority} ${t.status === "done" ? "cal-dot-done" : ""}`.trim();
+          dots.appendChild(dot);
+        });
+        cell.appendChild(dots);
+        if (day.tasks.length > 4) {
+          const more = document.createElement("span");
+          more.className = "cal-more";
+          more.textContent = `+${day.tasks.length - 4}`;
+          cell.appendChild(more);
+        }
+      }
+
+      cell.addEventListener("click", () => openDayModal(day.dateStr));
+      el.calendarGrid.appendChild(cell);
+    });
+  }
+
+  function openDayModal(dateStr) {
+    state.dayModalDate = dateStr;
+    renderDayModal();
+    el.dayModal.classList.remove("hidden");
+  }
+
+  function closeDayModal() {
+    el.dayModal.classList.add("hidden");
+    state.dayModalDate = null;
+    if (state.view === "calendar") renderCalendarView();
+  }
+
+  function renderDayModal() {
+    if (!state.dayModalDate) return;
+    const dateObj = new Date(`${state.dayModalDate}T00:00:00`);
+    el.dayModalTitle.textContent = dateObj.toLocaleDateString(undefined, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+
+    const grouped = Tasks.groupByDueDate();
+    const tasks = (grouped[state.dayModalDate] || [])
+      .slice()
+      .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+
+    el.dayTaskList.innerHTML = "";
+    tasks.forEach((task) => el.dayTaskList.appendChild(buildTaskCard(task)));
+    el.dayEmptyState.classList.toggle("hidden", tasks.length > 0);
+  }
+
+  function wireDayModal() {
+    el.dayModalClose.addEventListener("click", closeDayModal);
+    el.dayModal.addEventListener("click", (e) => {
+      if (e.target === el.dayModal) closeDayModal();
+    });
+    el.dayAddTaskBtn.addEventListener("click", () => openTaskModal(null, state.dayModalDate));
+  }
+
+  // ---------- Dashboard view ----------
+  function renderDashboard() {
+    const s = Tasks.stats();
+    el.statTotal.textContent = s.total;
+    el.statActive.textContent = s.active;
+    el.statDone.textContent = s.done;
+    el.statOverdue.textContent = s.overdue;
+    el.statTurnaround.textContent = s.avgTurnaroundMs != null ? formatTurnaround(s.avgTurnaroundMs) : "—";
+    el.statWeek.textContent = s.completedThisWeek;
+    el.statLength.textContent = s.avgDurationMinutes != null ? formatDuration(s.avgDurationMinutes) : "—";
+
+    el.completionRing.style.background = `conic-gradient(var(--primary) ${s.completionRate}%, var(--surface-2) 0)`;
+    el.completionRingLabel.textContent = `${s.completionRate}%`;
+
+    el.priorityBars.innerHTML = "";
+    const b = s.priorityBreakdown;
+    const maxCount = Math.max(1, b.high, b.medium, b.low);
+    [
+      ["high", "🔴 High"],
+      ["medium", "🟠 Medium"],
+      ["low", "🟢 Low"],
+    ].forEach(([key, label]) => {
+      const count = b[key];
+      const row = document.createElement("div");
+      row.className = "priority-bar-row";
+
+      const labelEl = document.createElement("span");
+      labelEl.className = "priority-bar-label";
+      labelEl.textContent = label;
+
+      const track = document.createElement("div");
+      track.className = "priority-bar-track";
+      const fill = document.createElement("div");
+      fill.className = `priority-bar-fill priority-${key}`;
+      fill.style.width = `${(count / maxCount) * 100}%`;
+      track.appendChild(fill);
+
+      const countEl = document.createElement("span");
+      countEl.className = "priority-bar-count";
+      countEl.textContent = count;
+
+      row.appendChild(labelEl);
+      row.appendChild(track);
+      row.appendChild(countEl);
+      el.priorityBars.appendChild(row);
     });
   }
 
   // ---------- Task modal ----------
-  function openTaskModal(task = null) {
+  function openTaskModal(task = null, prefillDateStr = null) {
     el.taskForm.reset();
     el.deleteTaskBtn.classList.toggle("hidden", !task);
     if (task) {
@@ -224,6 +616,8 @@ const UI = (() => {
       el.taskDesc.value = task.description;
       el.taskPriority.value = task.priority;
       el.taskCategory.value = task.category;
+      el.taskDuration.value = task.durationMinutes ?? "";
+      el.taskDoneCheckbox.checked = task.status === "done";
       if (task.dueAt) {
         const d = new Date(task.dueAt);
         el.taskDue.value = toDateInputValue(d);
@@ -235,6 +629,8 @@ const UI = (() => {
     } else {
       el.modalTitle.textContent = "New Task";
       el.taskId.value = "";
+      el.taskDoneCheckbox.checked = false;
+      if (prefillDateStr) el.taskDue.value = prefillDateStr;
     }
     el.modal.classList.remove("hidden");
     el.taskTitle.focus();
@@ -271,6 +667,7 @@ const UI = (() => {
         dueAt = new Date(`${el.taskDue.value}T${time}`).toISOString();
       }
       const reminderAt = el.taskReminder.value ? new Date(el.taskReminder.value).toISOString() : null;
+      const durationMinutes = el.taskDuration.value ? parseInt(el.taskDuration.value, 10) : null;
 
       const data = {
         title,
@@ -278,7 +675,9 @@ const UI = (() => {
         priority: el.taskPriority.value,
         category: el.taskCategory.value,
         dueAt,
+        durationMinutes,
         reminderAt,
+        status: el.taskDoneCheckbox.checked ? "done" : "active",
       };
 
       const id = el.taskId.value;
@@ -290,7 +689,7 @@ const UI = (() => {
         showToast("Task added", "success");
       }
       closeTaskModal();
-      renderTasks();
+      renderViewsAfterChange();
     });
 
     el.deleteTaskBtn.addEventListener("click", () => {
@@ -300,130 +699,22 @@ const UI = (() => {
         Tasks.remove(id);
         showToast("Task deleted", "info");
         closeTaskModal();
-        renderTasks();
+        renderViewsAfterChange();
       }
     });
   }
 
-  // ---------- Rendering ----------
-  function renderTasks() {
-    const list = Tasks.query({
-      status: state.filters.status,
-      priority: state.filters.priority,
-      search: state.filters.search,
-      sort: state.sort,
-    });
-
-    el.taskList.innerHTML = "";
-    el.emptyState.classList.toggle("hidden", list.length > 0);
-
-    const now = new Date();
-    list.forEach((task) => {
-      const card = document.createElement("div");
-      const overdue = task.status === "active" && task.dueAt && new Date(task.dueAt) < now;
-      card.className = `task-card priority-${task.priority} ${task.status === "done" ? "done" : ""} ${overdue ? "overdue" : ""}`.trim();
-
-      const top = document.createElement("div");
-      top.className = "task-card-top";
-
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.className = "task-checkbox";
-      checkbox.checked = task.status === "done";
-      checkbox.title = "Mark complete";
-      checkbox.addEventListener("click", (e) => {
-        e.stopPropagation();
-        Tasks.toggleStatus(task.id);
-        renderTasks();
-      });
-
-      const titleWrap = document.createElement("div");
-      const titleEl = document.createElement("p");
-      titleEl.className = "task-title";
-      titleEl.textContent = task.title;
-      titleWrap.appendChild(titleEl);
-      if (task.description) {
-        const descEl = document.createElement("p");
-        descEl.className = "task-desc";
-        descEl.textContent = task.description;
-        titleWrap.appendChild(descEl);
-      }
-
-      top.appendChild(checkbox);
-      top.appendChild(titleWrap);
-      card.appendChild(top);
-
-      const meta = document.createElement("div");
-      meta.className = "task-meta";
-
-      const priorityBadge = document.createElement("span");
-      priorityBadge.className = `badge priority-${task.priority}`;
-      priorityBadge.textContent = task.priority[0].toUpperCase() + task.priority.slice(1);
-      meta.appendChild(priorityBadge);
-
-      if (task.category) {
-        const catBadge = document.createElement("span");
-        catBadge.className = "badge";
-        catBadge.textContent = task.category;
-        meta.appendChild(catBadge);
-      }
-
-      if (task.dueAt) {
-        const dueBadge = document.createElement("span");
-        dueBadge.className = "badge due-badge";
-        dueBadge.textContent = `${overdue ? "Overdue: " : "Due "}${formatDate(task.dueAt)}`;
-        meta.appendChild(dueBadge);
-      }
-
-      if (task.reminderAt && task.status === "active" && !task.reminderFired) {
-        const remBadge = document.createElement("span");
-        remBadge.className = "badge";
-        remBadge.textContent = `⏰ ${formatDate(task.reminderAt)}`;
-        meta.appendChild(remBadge);
-      }
-
-      card.appendChild(meta);
-      card.addEventListener("click", () => openTaskModal(task));
-      el.taskList.appendChild(card);
-    });
-
-    renderStats();
-  }
-
-  function formatDate(iso) {
-    const d = new Date(iso);
-    return d.toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  }
-
-  function renderStats() {
-    const s = Tasks.stats();
-    el.statsRow.innerHTML = "";
-    const pills = [
-      [`${s.total}`, "total"],
-      [`${s.active}`, "active"],
-      [`${s.done}`, "completed"],
-      [`${s.overdue}`, "overdue"],
-    ];
-    pills.forEach(([value, label]) => {
-      const pill = document.createElement("span");
-      pill.className = "stat-pill";
-      pill.innerHTML = `<b>${value}</b> ${label}`;
-      el.statsRow.appendChild(pill);
-    });
-  }
-
+  // ---------- Init ----------
   function init() {
     initTheme();
+    wireThemeSwitch();
     wirePasswordToggles();
     wireStrengthMeter();
     wireAuthForms();
     wireAppShell();
     wireTaskModal();
+    wireDayModal();
+    renderWeekdayHeader();
 
     const session = Auth.currentSession();
     if (session) {

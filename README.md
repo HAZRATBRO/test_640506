@@ -7,11 +7,14 @@ A responsive, client-side task manager with its own login system — no backend 
 - **Login / Sign up** with a display name, username, and password
 - **Password security**: passwords are never stored in plaintext. Each password is hashed with PBKDF2-SHA256 (150,000 iterations, random per-user salt) using the browser's Web Crypto API, and only the salt + hash are kept in `localStorage`
 - **Sessions**: logging in issues a random session token with an expiry; "keep me signed in" persists it in `localStorage` (7 days), otherwise it's kept in `sessionStorage` for the current tab (12 hours)
-- **Tasks**: create, edit, delete, and mark tasks complete
+- **Tasks**: create, edit, delete, and mark tasks complete, with an estimated length (minutes)
 - **Priorities**: Low / Medium / High, shown with color-coded badges
 - **Due dates & reminders**: set a due date/time and a separate reminder time; reminders surface as an in-app toast and, if permitted, a native browser notification
-- **Organization**: filter by status/priority, search, sort by due date/priority/name, category tags
-- **Responsive**: works on mobile, tablet, and laptop screens; light/dark theme (auto-detected, toggleable)
+- **Board view**: filter by status/priority, search, sort by due date/priority/name, category tags
+- **Calendar view**: month grid — click any day to see, add, edit, or delete that day's tasks, and mark them done, without leaving the panel
+- **Pending / Done tabs**: dedicated lists of active tasks (sorted by due date) and completed tasks (sorted by completion date, newest first, with turnaround time shown per task)
+- **Stats dashboard**: completion rate (as a ring chart), average turnaround time, tasks completed this week, overdue count, average task length, and a priority breakdown
+- **Responsive**: works on mobile, tablet, and laptop screens; light/dark theme (auto-detected, toggleable via the switch in the header)
 
 ## Running it
 

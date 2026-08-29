@@ -26,9 +26,11 @@ const Tasks = (() => {
       priority: data.priority || "medium",
       category: (data.category || "").trim(),
       dueAt: data.dueAt || null, // ISO string or null
+      durationMinutes: data.durationMinutes ?? null, // estimated length of the task
       reminderAt: data.reminderAt || null, // ISO string or null
       reminderFired: false,
-      status: "active", // active | done
+      status: data.status === "done" ? "done" : "active", // active | done
+      completedAt: data.status === "done" ? new Date().toISOString() : null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -51,6 +53,10 @@ const Tasks = (() => {
     if (data.reminderAt !== undefined && data.reminderAt !== existing.reminderAt) {
       merged.reminderFired = false;
     }
+    // Keep completedAt in sync when status changes via the edit form.
+    if (data.status !== undefined && data.status !== existing.status) {
+      merged.completedAt = data.status === "done" ? new Date().toISOString() : null;
+    }
     list[idx] = merged;
     save(list);
     return merged;
@@ -64,7 +70,9 @@ const Tasks = (() => {
     const list = all();
     const idx = list.findIndex((t) => t.id === id);
     if (idx === -1) return;
-    list[idx].status = list[idx].status === "done" ? "active" : "done";
+    const nowDone = list[idx].status !== "done";
+    list[idx].status = nowDone ? "done" : "active";
+    list[idx].completedAt = nowDone ? new Date().toISOString() : null;
     list[idx].updatedAt = new Date().toISOString();
     save(list);
     return list[idx];
@@ -103,6 +111,13 @@ const Tasks = (() => {
       if (sort === "created") {
         return new Date(b.createdAt) - new Date(a.createdAt);
       }
+      if (sort === "completed") {
+        // Most recently completed first; tasks never completed sink to the bottom.
+        if (!a.completedAt && !b.completedAt) return 0;
+        if (!a.completedAt) return 1;
+        if (!b.completedAt) return -1;
+        return new Date(b.completedAt) - new Date(a.completedAt);
+      }
       // dueDate: tasks without a due date sink to the bottom
       if (!a.dueAt && !b.dueAt) return 0;
       if (!a.dueAt) return 1;
@@ -113,15 +128,73 @@ const Tasks = (() => {
     return list;
   }
 
-  function stats() {
-    const list = all();
-    const active = list.filter((t) => t.status === "active").length;
-    const done = list.filter((t) => t.status === "done").length;
-    const overdue = list.filter(
-      (t) => t.status === "active" && t.dueAt && new Date(t.dueAt) < new Date()
-    ).length;
-    return { total: list.length, active, done, overdue };
+  /** Local calendar-day (YYYY-MM-DD) each task's due date falls on, grouped. */
+  function groupByDueDate() {
+    const map = {};
+    all().forEach((t) => {
+      if (!t.dueAt) return;
+      const d = new Date(t.dueAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      (map[key] = map[key] || []).push(t);
+    });
+    return map;
   }
 
-  return { init, all, create, update, remove, toggleStatus, markReminderFired, query, stats };
+  function stats() {
+    const list = all();
+    const total = list.length;
+    const doneList = list.filter((t) => t.status === "done");
+    const activeList = list.filter((t) => t.status === "active");
+    const done = doneList.length;
+    const active = activeList.length;
+    const overdue = activeList.filter((t) => t.dueAt && new Date(t.dueAt) < new Date()).length;
+    const completionRate = total ? Math.round((done / total) * 100) : 0;
+
+    const turnarounds = doneList
+      .filter((t) => t.completedAt && t.createdAt)
+      .map((t) => new Date(t.completedAt) - new Date(t.createdAt));
+    const avgTurnaroundMs = turnarounds.length
+      ? turnarounds.reduce((a, b) => a + b, 0) / turnarounds.length
+      : null;
+
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const completedThisWeek = doneList.filter(
+      (t) => t.completedAt && new Date(t.completedAt) >= weekAgo
+    ).length;
+
+    const priorityBreakdown = { high: 0, medium: 0, low: 0 };
+    list.forEach((t) => {
+      priorityBreakdown[t.priority] = (priorityBreakdown[t.priority] || 0) + 1;
+    });
+
+    const durations = list.filter((t) => t.durationMinutes).map((t) => t.durationMinutes);
+    const avgDurationMinutes = durations.length
+      ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+      : null;
+
+    return {
+      total,
+      active,
+      done,
+      overdue,
+      completionRate,
+      avgTurnaroundMs,
+      completedThisWeek,
+      priorityBreakdown,
+      avgDurationMinutes,
+    };
+  }
+
+  return {
+    init,
+    all,
+    create,
+    update,
+    remove,
+    toggleStatus,
+    markReminderFired,
+    query,
+    groupByDueDate,
+    stats,
+  };
 })();

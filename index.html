@@ -79,13 +79,27 @@
       <h1>TaskFlow</h1>
     </div>
     <div class="header-right">
-      <button id="theme-toggle" class="icon-btn" title="Toggle theme">🌙</button>
+      <label class="theme-switch" title="Toggle light / dark mode">
+        <span class="switch-icon">☀️</span>
+        <input type="checkbox" id="theme-toggle-checkbox">
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+        <span class="switch-icon">🌙</span>
+      </label>
       <span id="greeting" class="greeting"></span>
       <button id="logout-btn" class="btn-ghost">Log Out</button>
     </div>
   </header>
 
-  <main class="app-main">
+  <nav class="main-nav" role="tablist">
+    <button class="nav-tab active" data-view="board" role="tab" aria-selected="true">📋 Board</button>
+    <button class="nav-tab" data-view="calendar" role="tab" aria-selected="false">📅 Calendar</button>
+    <button class="nav-tab" data-view="pending" role="tab" aria-selected="false">🕓 Pending</button>
+    <button class="nav-tab" data-view="done" role="tab" aria-selected="false">✅ Done</button>
+    <button class="nav-tab" data-view="dashboard" role="tab" aria-selected="false">📊 Dashboard</button>
+  </nav>
+
+  <!-- ---------- Board view ---------- -->
+  <main id="view-board" class="view app-main">
     <aside class="sidebar">
       <button id="add-task-btn" class="btn-primary full-width">+ New Task</button>
 
@@ -125,6 +139,93 @@
       <p id="empty-state" class="empty-state hidden">No tasks here yet. Click "+ New Task" to add one 🎉</p>
     </section>
   </main>
+
+  <!-- ---------- Calendar view ---------- -->
+  <section id="view-calendar" class="view hidden">
+    <div class="calendar-wrap">
+      <div class="calendar-toolbar">
+        <div class="calendar-nav">
+          <button id="cal-prev" class="icon-btn" aria-label="Previous month">‹</button>
+          <h2 id="calendar-label">Month</h2>
+          <button id="cal-next" class="icon-btn" aria-label="Next month">›</button>
+        </div>
+        <button id="cal-today" class="btn-ghost">Today</button>
+      </div>
+      <div id="calendar-weekdays" class="calendar-weekdays"></div>
+      <div id="calendar-grid" class="calendar-grid"></div>
+    </div>
+  </section>
+
+  <!-- ---------- Pending view ---------- -->
+  <section id="view-pending" class="view hidden">
+    <div class="simple-view-wrap">
+      <h2>Pending Tasks <span class="text-muted">— sorted by due date</span></h2>
+      <div id="pending-list" class="task-list"></div>
+      <p id="pending-empty" class="empty-state hidden">Nothing pending — you're all caught up! 🎉</p>
+    </div>
+  </section>
+
+  <!-- ---------- Done view ---------- -->
+  <section id="view-done" class="view hidden">
+    <div class="simple-view-wrap">
+      <h2>Completed Tasks <span class="text-muted">— most recently finished first</span></h2>
+      <div id="done-list" class="task-list"></div>
+      <p id="done-empty" class="empty-state hidden">No completed tasks yet.</p>
+    </div>
+  </section>
+
+  <!-- ---------- Dashboard view ---------- -->
+  <section id="view-dashboard" class="view hidden">
+    <div class="simple-view-wrap">
+      <h2>Stats Dashboard</h2>
+
+      <div class="stat-cards" id="stat-cards">
+        <div class="stat-card">
+          <span class="stat-value" id="stat-total">0</span>
+          <span class="stat-label">Total tasks</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-active">0</span>
+          <span class="stat-label">Pending</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-done">0</span>
+          <span class="stat-label">Completed</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-overdue">0</span>
+          <span class="stat-label">Overdue</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-turnaround">—</span>
+          <span class="stat-label">Avg. turnaround time</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-week">0</span>
+          <span class="stat-label">Completed this week</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="stat-length">—</span>
+          <span class="stat-label">Avg. task length</span>
+        </div>
+      </div>
+
+      <div class="dashboard-panels">
+        <div class="panel">
+          <h3>Completion rate</h3>
+          <div class="ring-wrap">
+            <div id="completion-ring" class="ring">
+              <div class="ring-inner"><span id="completion-ring-label">0%</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Priority breakdown</h3>
+          <div id="priority-bars" class="priority-bars"></div>
+        </div>
+      </div>
+    </div>
+  </section>
 </section>
 
 <!-- ===================== TASK MODAL ===================== -->
@@ -166,8 +267,21 @@
         </div>
       </div>
 
-      <label for="task-reminder">Remind me at</label>
-      <input id="task-reminder" type="datetime-local">
+      <div class="form-row">
+        <div>
+          <label for="task-duration">Length (minutes)</label>
+          <input id="task-duration" type="number" min="0" step="5" placeholder="e.g. 45">
+        </div>
+        <div>
+          <label for="task-reminder">Remind me at</label>
+          <input id="task-reminder" type="datetime-local">
+        </div>
+      </div>
+
+      <label class="checkbox-row" id="task-done-row">
+        <input type="checkbox" id="task-done-checkbox">
+        <span>Mark as done</span>
+      </label>
 
       <div class="modal-actions">
         <button type="button" id="delete-task-btn" class="btn-danger hidden">Delete</button>
@@ -180,6 +294,19 @@
   </div>
 </div>
 
+<!-- ===================== DAY MODAL (calendar) ===================== -->
+<div id="day-modal" class="modal-overlay hidden">
+  <div class="modal">
+    <div class="day-modal-header">
+      <h2 id="day-modal-title">Day</h2>
+      <button id="day-modal-close" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <button id="day-add-task-btn" class="btn-primary full-width">+ Add Task for This Day</button>
+    <div id="day-task-list" class="task-list day-task-list"></div>
+    <p id="day-empty-state" class="empty-state hidden">No tasks on this day yet.</p>
+  </div>
+</div>
+
 <div id="toast-container" class="toast-container"></div>
 
 <script src="js/crypto-utils.js"></script>
@@ -187,6 +314,7 @@
 <script src="js/auth.js"></script>
 <script src="js/tasks.js"></script>
 <script src="js/reminders.js"></script>
+<script src="js/calendar.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
